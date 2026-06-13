@@ -12,35 +12,37 @@
 #  See the License for the specific language governing permissions and
 #  limitations under the License.
 
-import os
 import base64
+import os
 from typing import Any, Dict, List, Optional
-import yaml
+
 from launch import LaunchDescription, LaunchDescriptionEntity
 from launch.actions import (
     DeclareLaunchArgument,
+    ExecuteProcess,
+    GroupAction,
     IncludeLaunchDescription,
     OpaqueFunction,
-    ExecuteProcess
 )
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import (
+    FindExecutable,
     LaunchConfiguration,
     PathJoinSubstitution,
-    FindExecutable
 )
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
+import yaml
 
 
-LEADER_NAMESPACE = "leader"
-FOLLOWER_NAMESPACE = "follower"
+LEADER_NAMESPACE = 'leader'
+FOLLOWER_NAMESPACE = 'follower'
 
-LEADER_CONTROLLER_NAME = "leader_controller"
-FOLLOWER_CONTROLLER_NAME = "follower_controller"
+LEADER_CONTROLLER_NAME = 'leader_controller'
+FOLLOWER_CONTROLLER_NAME = 'follower_controller'
 
-LEADER_INPUT_TOPIC = "franka_robot_state_broadcaster/external_joint_torques"
-FOLLOWER_INPUT_TOPIC = "franka_robot_state_broadcaster/measured_joint_states"
+LEADER_INPUT_TOPIC = 'franka_robot_state_broadcaster/external_joint_torques'
+FOLLOWER_INPUT_TOPIC = 'franka_robot_state_broadcaster/measured_joint_states'
 
 LOWER_TORQUE_THRESHOLDS_ACCELERATION = [20.0, 20.0, 20.0, 20.0, 20.0, 20.0, 20.0]
 LOWER_TORQUE_THRESHOLD_NOMINAL = [10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0]
@@ -65,7 +67,7 @@ ARM_ID_KEY = 'arm_id'
 ARM_PREFIX_KEY = 'arm_prefix'
 
 default_parameters = {
-    TIMEOUT_KEY: 2500000,
+    TIMEOUT_KEY: 20000000,
     ALPHA_KEY: [3, 3, 3, 3, 1, 1, 1],
     K_GAINS_KEY: [600.0, 600.0, 600.0, 600.0, 250.0, 150.0, 50.0],
     D_GAINS_KEY: [30.0, 30.0, 30.0, 30.0, 10.0, 10.0, 5.0],
@@ -75,25 +77,25 @@ default_parameters = {
     MAX_FORCE_NOMINAL_KEY: [85.0, 85.0, 85.0, 85.0, 11.0, 11.0],
     LOAD_GRIPPER_KEY: False,
     FAKE_HARDWARE_KEY: False,
-    URDF_KEY: "fr3/fr3.urdf.xacro",
-    ARM_ID_KEY: "",
-    ARM_PREFIX_KEY: "",
+    URDF_KEY: 'fr3/fr3.urdf.xacro',
+    ARM_ID_KEY: '',
+    ARM_PREFIX_KEY: '',
     BASE_NAMESPACE_KEY: None,
-    ROBOT_IP_KEY: "you_need_to_the_configure_robot_address",
+    ROBOT_IP_KEY: 'you_need_to_the_configure_robot_address',
 }
 
 
 def load_yaml(file_path: str) -> Dict[str, Any]:
     """Load a YAML file and return its content as a dictionary."""
     if not os.path.exists(file_path):
-        raise FileNotFoundError(f"File not found: {file_path}")
+        raise FileNotFoundError(f'File not found: {file_path}')
     with open(file_path, 'r') as file:
         return yaml.safe_load(file)
 
 
 def construct_namespace(*names):
     """Construct a namespace from the provided names, filtering out empty strings."""
-    return "/".join(filter(None, names))
+    return '/'.join(filter(None, names))
 
 
 def cvt_to_string(input_list: List) -> str:
@@ -104,6 +106,27 @@ def cvt_to_string(input_list: List) -> str:
 def cvt_to_float_list(input_list: List) -> List[float]:
     """Convert a list of strings or numbers to a list of floats."""
     return list(map(float, input_list))
+
+
+def infer_robot_type_from_urdf_file(urdf_file: str) -> str:
+    """Infer the robot type from URDF paths such as fr3v2/fr3v2.urdf.xacro."""
+    filename = os.path.basename(urdf_file)
+    for suffix in ('.urdf.xacro', '.urdf', '.xacro'):
+        if filename.endswith(suffix):
+            return filename[:-len(suffix)]
+    return os.path.splitext(filename)[0]
+
+
+def infer_arm_id(config: Dict[str, Any]) -> str:
+    """Resolve the arm_id used by controllers to claim joint interfaces."""
+    configured_arm_id = str(config.get(ARM_ID_KEY, '') or '')
+    if configured_arm_id:
+        return configured_arm_id
+
+    robot_type = infer_robot_type_from_urdf_file(config[URDF_KEY])
+    arm_prefix = str(config.get(ARM_PREFIX_KEY, '') or '')
+    modified_prefix = f'{arm_prefix}_' if arm_prefix else ''
+    return f'{modified_prefix}{robot_type}'
 
 
 def get_action_remapping(action: str, target_action: str) -> list:
@@ -118,6 +141,7 @@ def get_action_remapping(action: str, target_action: str) -> list:
 
 
 def create_controller_config(
+    controller_name: str,
     input_topic_name: str,
     config
 ) -> str:
@@ -129,32 +153,54 @@ def create_controller_config(
     alpha: List[float] = cvt_to_float_list(config[ALPHA_KEY])
     k_gains: List[float] = cvt_to_float_list(config[K_GAINS_KEY])
     d_gains: List[float] = cvt_to_float_list(config[D_GAINS_KEY])
+    robot_type = infer_robot_type_from_urdf_file(config[URDF_KEY])
+    arm_prefix = str(config.get(ARM_PREFIX_KEY, '') or '')
+
+    if controller_name == LEADER_CONTROLLER_NAME:
+        teleop_controller_config = {
+            'ros__parameters': {
+                'arm_id': config[ARM_ID_KEY],
+                'input_topic': input_topic_name,
+                'input_topic_timeout': input_topic_timeout,
+                'use_input_topic': True,
+                'alpha': list(alpha),
+            }
+        }
+    elif controller_name == FOLLOWER_CONTROLLER_NAME:
+        teleop_controller_config = {
+            'ros__parameters': {
+                'arm_id': config[ARM_ID_KEY],
+                'input_topic': input_topic_name,
+                'input_topic_timeout': input_topic_timeout,
+                'k_gains': list(k_gains),
+                'd_gains': list(d_gains),
+            }
+        }
+    else:
+        raise ValueError(f'Unsupported controller: {controller_name}')
 
     config_data = {
-        "/**": {
-            "leader_controller": {
-                "ros__parameters": {
-                    "arm_id": "fr3",
-                    "input_topic": input_topic_name,
-                    "input_topic_timeout": input_topic_timeout,
-                    "use_input_topic": True,
-                    "alpha": alpha,
+        '/**': {
+            controller_name: teleop_controller_config,
+            'move_to_start_example_controller': {
+                'ros__parameters': {
+                    'robot_type': robot_type,
+                    'arm_prefix': arm_prefix,
+                    'k_gains': list(k_gains),
+                    'd_gains': list(d_gains),
                 }
             },
-            "follower_controller": {
-                "ros__parameters": {
-                    "arm_id": "fr3",
-                    "input_topic": input_topic_name,
-                    "input_topic_timeout": input_topic_timeout,
-                    "k_gains": k_gains,
-                    "d_gains": d_gains,
+            'franka_robot_state_broadcaster': {
+                'ros__parameters': {
+                    'robot_type': robot_type,
+                    'arm_prefix': arm_prefix,
                 }
             },
         },
     }
 
     with open(target_file_name, 'w') as param_file:
-        param_file.write(yaml.dump(config_data, default_flow_style=False))
+        param_file.write(yaml.safe_dump(config_data, default_flow_style=False))
 
     return target_file_name
 
@@ -167,36 +213,38 @@ def add_robot_launch_config(
 ) -> List[LaunchDescriptionEntity]:
     """Create the shared launch configuration for a single robot."""
     launch_config = []
+    robot_config[ARM_ID_KEY] = infer_arm_id(robot_config)
 
     config_file = create_controller_config(
+        controller_name,
         input_topic_name,
         robot_config
     )
 
     launch_config.append(ExecuteProcess(
         cmd=[[
-            FindExecutable(name="ros2"),
-            " service call ",
-            f"/{namespace}/service_server/set_full_collision_behavior ",
-            "franka_msgs/srv/SetFullCollisionBehavior ",
-            "\"{ ",
-            "lower_torque_thresholds_acceleration: ",
-            f"[{cvt_to_string(LOWER_TORQUE_THRESHOLDS_ACCELERATION)}], ",
-            "upper_torque_thresholds_acceleration: "
-            f"[{cvt_to_string(robot_config[MAX_TORQUE_ACCELERATION_KEY])}], ",
-            "lower_torque_thresholds_nominal: ",
-            f"[{cvt_to_string(LOWER_TORQUE_THRESHOLD_NOMINAL)}], ",
-            "upper_torque_thresholds_nominal: ",
-            f"[{cvt_to_string(robot_config[MAX_TORQUE_NOMINAL_KEY])}], ",
-            "lower_force_thresholds_acceleration: ",
-            f"[{cvt_to_string(LOWER_FORCE_THRESHOLDS_ACCELERATION)}], ",
-            "upper_force_thresholds_acceleration: ",
-            f"[{cvt_to_string(robot_config[MAX_FORCE_ACCELERATION_KEY])}], ",
-            "lower_force_thresholds_nominal: ",
-            f"[{cvt_to_string(LOWER_FORCE_THRESHOLDS_NOMINAL)}], ",
-            "upper_force_thresholds_nominal: ",
-            f"[{cvt_to_string(robot_config[MAX_FORCE_NOMINAL_KEY])}] ",
-            "}\"",
+            FindExecutable(name='ros2'),
+            ' service call ',
+            f'/{namespace}/service_server/set_full_collision_behavior ',
+            'franka_msgs/srv/SetFullCollisionBehavior ',
+            '\"{ ',
+            'lower_torque_thresholds_acceleration: ',
+            f'[{cvt_to_string(LOWER_TORQUE_THRESHOLDS_ACCELERATION)}], ',
+            'upper_torque_thresholds_acceleration: '
+            f'[{cvt_to_string(robot_config[MAX_TORQUE_ACCELERATION_KEY])}], ',
+            'lower_torque_thresholds_nominal: ',
+            f'[{cvt_to_string(LOWER_TORQUE_THRESHOLD_NOMINAL)}], ',
+            'upper_torque_thresholds_nominal: ',
+            f'[{cvt_to_string(robot_config[MAX_TORQUE_NOMINAL_KEY])}], ',
+            'lower_force_thresholds_acceleration: ',
+            f'[{cvt_to_string(LOWER_FORCE_THRESHOLDS_ACCELERATION)}], ',
+            'upper_force_thresholds_acceleration: ',
+            f'[{cvt_to_string(robot_config[MAX_FORCE_ACCELERATION_KEY])}], ',
+            'lower_force_thresholds_nominal: ',
+            f'[{cvt_to_string(LOWER_FORCE_THRESHOLDS_NOMINAL)}], ',
+            'upper_force_thresholds_nominal: ',
+            f'[{cvt_to_string(robot_config[MAX_FORCE_NOMINAL_KEY])}] ',
+            '}\"',
         ]],
         shell=True,
         name='set_robot_collision_behavior',
@@ -204,26 +252,32 @@ def add_robot_launch_config(
     ))
 
     launch_config.append(
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(
-                PathJoinSubstitution([
-                    FindPackageShare('franka_ros2_teleop'),
-                    'launch',
-                    'teleop_single_robot.launch.py'
-                ])
-            ),
-            launch_arguments={
-                'arm_id': robot_config[ARM_ID_KEY],
-                'arm_prefix': robot_config[ARM_PREFIX_KEY],
-                'namespace': namespace,
-                'urdf_file': robot_config[URDF_KEY],
-                'robot_ip': robot_config[ROBOT_IP_KEY],
-                'load_gripper': str(robot_config[LOAD_GRIPPER_KEY]),
-                'use_fake_hardware': str(robot_config[FAKE_HARDWARE_KEY]),
-                'fake_sensor_commands': str(robot_config[FAKE_HARDWARE_KEY]),
-                'joint_sources': ','.join(["joint_states", "franka_gripper/joint_states"]),
-                'joint_state_rate': str(30),
-            }.items(),
+        GroupAction(
+            scoped=True,
+            actions=[
+                IncludeLaunchDescription(
+                    PythonLaunchDescriptionSource(
+                        PathJoinSubstitution([
+                            FindPackageShare('franka_ros2_teleop'),
+                            'launch',
+                            'teleop_single_robot.launch.py'
+                        ])
+                    ),
+                    launch_arguments={
+                        'arm_id': robot_config[ARM_ID_KEY],
+                        'arm_prefix': robot_config[ARM_PREFIX_KEY],
+                        'namespace': namespace,
+                        'urdf_file': robot_config[URDF_KEY],
+                        'robot_ip': robot_config[ROBOT_IP_KEY],
+                        'load_gripper': str(robot_config[LOAD_GRIPPER_KEY]),
+                        'use_fake_hardware': str(robot_config[FAKE_HARDWARE_KEY]),
+                        'fake_sensor_commands': str(robot_config[FAKE_HARDWARE_KEY]),
+                        'joint_sources': ','.join(['joint_states', 'franka_gripper/joint_states']),
+                        'joint_state_rate': str(30),
+                        'controller_param_file': config_file,
+                    }.items(),
+                )
+            ],
         )
     )
 
@@ -239,7 +293,7 @@ def add_robot_launch_config(
             '--param-file', config_file
         ],
         parameters=[PathJoinSubstitution([
-            FindPackageShare('franka_ros2_teleop'), 'config', "teleop_controllers.yaml",
+            FindPackageShare('franka_ros2_teleop'), 'config', 'teleop_controllers.yaml',
         ])],
         output='screen',
     )
@@ -254,13 +308,13 @@ def add_pair(pair_config) -> List[LaunchDescriptionEntity]:
         pair_namespace: str = pair_config['namespace']
     except KeyError:
         raise Exception(
-            "You need to specify a namespace for each pair!"
+            'You need to specify a namespace for each pair!'
         )
 
     base_namespace: Optional[str] = pair_config.get(BASE_NAMESPACE_KEY, None)
 
-    leader_namespace = construct_namespace(base_namespace, pair_namespace, "leader")
-    follower_namespace = construct_namespace(base_namespace, pair_namespace, "follower")
+    leader_namespace = construct_namespace(base_namespace, pair_namespace, 'leader')
+    follower_namespace = construct_namespace(base_namespace, pair_namespace, 'follower')
 
     teleop_coordinator_node = Node(
         package='franka_ros2_teleop',
@@ -283,7 +337,7 @@ def add_pair(pair_config) -> List[LaunchDescriptionEntity]:
         add_robot_launch_config(
             resolved_leader_config,
             leader_namespace,
-            f"/{follower_namespace}/{LEADER_INPUT_TOPIC}",
+            f'/{follower_namespace}/{LEADER_INPUT_TOPIC}',
             LEADER_CONTROLLER_NAME,
         )
     )
@@ -295,7 +349,7 @@ def add_pair(pair_config) -> List[LaunchDescriptionEntity]:
         add_robot_launch_config(
             resolved_follower_config,
             follower_namespace,
-            f"/{leader_namespace}/{FOLLOWER_INPUT_TOPIC}",
+            f'/{leader_namespace}/{FOLLOWER_INPUT_TOPIC}',
             FOLLOWER_CONTROLLER_NAME
         )
     )
@@ -308,23 +362,23 @@ def add_pair(pair_config) -> List[LaunchDescriptionEntity]:
             namespace=follower_namespace,
             remappings=[
                 (
-                    "~/leader/franka_gripper/joint_states",
-                    f"/{leader_namespace}/franka_gripper/joint_states"
+                    '~/leader/franka_gripper/joint_states',
+                    f'/{leader_namespace}/franka_gripper/joint_states'
                 ),
                 *get_action_remapping(
-                    "~/leader/franka_gripper/homing", f"/{leader_namespace}/franka_gripper/homing"
+                    '~/leader/franka_gripper/homing', f'/{leader_namespace}/franka_gripper/homing'
                 ),
                 *get_action_remapping(
-                    "~/follower/franka_gripper/homing",
-                    f"/{follower_namespace}/franka_gripper/homing"
+                    '~/follower/franka_gripper/homing',
+                    f'/{follower_namespace}/franka_gripper/homing'
                 ),
                 *get_action_remapping(
-                    "~/follower/franka_gripper/grasp",
-                    f"/{follower_namespace}/franka_gripper/grasp"
+                    '~/follower/franka_gripper/grasp',
+                    f'/{follower_namespace}/franka_gripper/grasp'
                 ),
                 *get_action_remapping(
-                    "~/follower/franka_gripper/move",
-                    f"/{follower_namespace}/franka_gripper/move"
+                    '~/follower/franka_gripper/move',
+                    f'/{follower_namespace}/franka_gripper/move'
                 ),
             ],
         )
@@ -344,7 +398,7 @@ def generate_launch_configuration_for_all_robots(context) -> List[LaunchDescript
 
     pairs = base_config.pop('pairs', None)
 
-    assert pairs, "You need to add teleoperation pairs (leader and follower) to your config file!"
+    assert pairs, 'You need to add teleoperation pairs (leader and follower) to your config file!'
 
     launch_config = []
 

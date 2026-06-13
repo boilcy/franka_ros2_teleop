@@ -59,16 +59,24 @@ controller_interface::return_type TeleopLeaderController::update(
   auto input = external_joint_torques_from_follower_buffer_ptr_.readFromRT();
 
   std::vector<double> tau_in{0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
-  updateJointStates();
+  if (!updateJointStates()) {
+    return controller_interface::return_type::ERROR;
+  }
 
   if (!use_input_topic_) {
-    teleop_utils::set_command_interfaces_to_gravity_compensation(command_interfaces_);
+    if (!teleop_utils::set_command_interfaces_to_gravity_compensation(command_interfaces_)) {
+      RCLCPP_FATAL(get_node()->get_logger(), "Failed to set gravity compensation commands");
+      return controller_interface::return_type::ERROR;
+    }
     return controller_interface::return_type::OK;
   }
 
   if (use_input_topic_ && teleop_utils::check_if_rt_buffer_data_is_valid(input)) {
     if (teleop_utils::check_if_message_too_old(get_node(), input, input_topic_timeout_)) {
-      teleop_utils::set_command_interfaces_to_gravity_compensation(command_interfaces_);
+      if (!teleop_utils::set_command_interfaces_to_gravity_compensation(command_interfaces_)) {
+        RCLCPP_FATAL(get_node()->get_logger(), "Failed to set gravity compensation commands");
+        return controller_interface::return_type::ERROR;
+      }
 
       RCLCPP_ERROR(this->get_node()->get_logger(), "Latest message is too old");
       return controller_interface::return_type::ERROR;
@@ -94,7 +102,10 @@ controller_interface::return_type TeleopLeaderController::update(
     leader_torque_commands[i] = -tau_in[i] + feedback_avoidance_term;
   }
 
-  teleop_utils::set_command_interfaces(command_interfaces_, leader_torque_commands);
+  if (!teleop_utils::set_command_interfaces(command_interfaces_, leader_torque_commands)) {
+    RCLCPP_FATAL(get_node()->get_logger(), "Failed to set leader torque commands");
+    return controller_interface::return_type::ERROR;
+  }
 
   return controller_interface::return_type::OK;
 }
@@ -118,6 +129,16 @@ CallbackReturn TeleopLeaderController::on_configure(
     use_input_topic_ ? "True" : "False");
 
   feedback_avoidance_alpha_ = get_node()->get_parameter("alpha").as_double_array();
+  if (use_input_topic_ && input_topic_.empty()) {
+    RCLCPP_FATAL(get_node()->get_logger(), "input_topic parameter not set");
+    return CallbackReturn::FAILURE;
+  }
+  if (feedback_avoidance_alpha_.size() != static_cast<size_t>(teleop_utils::NUM_JOINTS)) {
+    RCLCPP_FATAL(
+      get_node()->get_logger(), "alpha should be of size %d but is of size %ld",
+      teleop_utils::NUM_JOINTS, feedback_avoidance_alpha_.size());
+    return CallbackReturn::FAILURE;
+  }
   std::stringstream stream;
   stream << "Using alpha: [";
   for (unsigned int i = 0; i < teleop_utils::NUM_JOINTS - 1; ++i) {
@@ -129,9 +150,10 @@ CallbackReturn TeleopLeaderController::on_configure(
   if (use_input_topic_) {
     external_joint_torques_from_follower_subscriber_ =
       this->get_node()->create_subscription<sensor_msgs::msg::JointState>(
-      input_topic_, rclcpp::SystemDefaultsQoS(),
+      input_topic_, rclcpp::QoS(1).best_effort(),
       [this](const sensor_msgs::msg::JointState::SharedPtr msg) {
         if (msg->effort.size() == teleop_utils::NUM_JOINTS) {
+          msg->header.stamp = this->get_node()->get_clock()->now();
           external_joint_torques_from_follower_buffer_ptr_.writeFromNonRT(msg);
         } else {
           RCLCPP_ERROR(
@@ -150,6 +172,10 @@ CallbackReturn TeleopLeaderController::on_init()
 {
   try {
     auto_declare<std::string>("arm_id", "fr3");
+    auto_declare<std::string>("input_topic", "");
+    auto_declare<int64_t>("input_topic_timeout", input_topic_timeout_);
+    auto_declare<bool>("use_input_topic", use_input_topic_);
+    auto_declare<std::vector<double>>("alpha", feedback_avoidance_alpha_);
   } catch (const std::exception & e) {
     RCLCPP_ERROR(
       this->get_node()->get_logger(), "Exception thrown during init stage with message: %s \n",
@@ -173,15 +199,21 @@ CallbackReturn TeleopLeaderController::on_deactivate(
   return controller_interface::CallbackReturn::SUCCESS;
 }
 
-void TeleopLeaderController::updateJointStates()
+bool TeleopLeaderController::updateJointStates()
 {
   for (unsigned int i = 0; i < teleop_utils::NUM_JOINTS; ++i) {
     const auto & velocity_interface = state_interfaces_.at(2 * i + 1);
 
     assert(velocity_interface.get_interface_name() == "velocity");
 
-    leader_velocity_[i] = velocity_interface.get_value();
+    const auto velocity = velocity_interface.get_optional();
+    if (!velocity.has_value()) {
+      RCLCPP_ERROR(get_node()->get_logger(), "Failed to read velocity state interface");
+      return false;
+    }
+    leader_velocity_[i] = velocity.value();
   }
+  return true;
 }
 
 }  // namespace franka_ros2_teleop

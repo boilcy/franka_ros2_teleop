@@ -64,6 +64,6 @@ private:
 
   std::vector<double> leader_velocity_{0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
 
-  void updateJointStates();
+  bool updateJointStates();
 };
 }  // namespace franka_ros2_teleop

@@ -1,11 +1,15 @@
 # Example configuration file to setup basic teleoperation for a Franka robot.
 # Replace the IP addresses with the actual robot addresses
 
+namespace: fr3_duo
+
+urdf_file: "fr3v2/fr3v2.urdf.xacro"
+load_gripper: false
+input_topic_timeout: 20000000 # If messages received from other robots are too old the robot goes into zero gravity mode
+
 pairs:
   - namespace: franka_teleop
     leader:
-      robot_ip: add_your_leader_robot_address_here
+      robot_ip: 172.16.2.4
     follower:
-      robot_ip: add_your_follower_robot_address_here
-
-
+      robot_ip: 172.16.1.2

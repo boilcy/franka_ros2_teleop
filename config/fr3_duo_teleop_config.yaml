@@ -3,15 +3,18 @@
 
 namespace: fr3_duo
 
+urdf_file: "fr3v2/fr3v2.urdf.xacro"
+load_gripper: false
+input_topic_timeout: 20000000 # If messages received from other robots are too old the robot goes into zero gravity mode
+
 pairs:
   - namespace: left
     leader:
-      robot_ip: add_left_leader_robot_address_here
+      robot_ip: 172.16.2.5
     follower:
-      robot_ip: add_left_follower_robot_address_here
+      robot_ip: 172.16.1.3
   - namespace: right
     leader:
-      robot_ip: add_right_leader_robot_address_here
+      robot_ip: 172.16.2.4
     follower:
-      robot_ip: add_right_follower_robot_address_here
-
+      robot_ip: 172.16.1.2

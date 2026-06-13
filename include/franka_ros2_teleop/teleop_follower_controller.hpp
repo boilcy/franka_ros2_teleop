@@ -65,7 +65,7 @@ private:
   rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr
     measured_joint_states_from_leader_subscriber_;
 
-  void updateJointStates();
+  bool updateJointStates();
 };
 
 }  // namespace franka_ros2_teleop

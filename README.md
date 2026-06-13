@@ -43,6 +43,7 @@ To add the IP addresses of your robots to the configuration, you will need to ed
 After building and sourcing your workspace (for more detailed instructions see below), you can run the teleoperation example using: `ros2 launch franka_ros2_teleop teleop.launch.py`.
 
 Alternativley, you can also create a copy of either config file and supply that file to the launch command: `ros2 launch franka_ros2_teleop teleop.launch.py robot_config_file:=/path/to/your/copy/of/fr3_teleop_config.yaml`
+`ros2 launch franka_ros2_teleop teleop.launch.py robot_config_file:=/home/user/ros2_ws/src/franka_ros2_teleop/config/fr3_duo_teleop_config.yaml`
 
 
 #### Using a Dev Container in VS Code

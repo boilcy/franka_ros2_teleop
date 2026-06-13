@@ -80,21 +80,25 @@ bool check_if_message_too_old(
   return time_delta > threshold_in_nanoseconds;
 }
 
-inline void set_command_interfaces(
+inline bool set_command_interfaces(
   std::vector<hardware_interface::LoanedCommandInterface> & command_interfaces,
-  const std::vector<double> values)
+  const std::vector<double> & values)
 {
+  bool success = true;
   for (auto i = 0; i < 7; ++i) {
-    command_interfaces[i].set_value(values[i]);
+    success &= command_interfaces[i].set_value(values[i]);
   }
+  return success;
 }
 
-inline void set_command_interfaces_to_gravity_compensation(
+inline bool set_command_interfaces_to_gravity_compensation(
   std::vector<hardware_interface::LoanedCommandInterface> & command_interfaces)
 {
+  bool success = true;
   for (auto i = 0; i < 7; ++i) {
-    command_interfaces[i].set_value(0.0);
+    success &= command_interfaces[i].set_value(0.0);
   }
+  return success;
 }
 
 template<typename T>
