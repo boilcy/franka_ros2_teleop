@@ -51,6 +51,7 @@ LOWER_FORCE_THRESHOLDS_NOMINAL = [10.0, 10.0, 10.0, 10.0, 10.0, 10.0]
 
 TIMEOUT_KEY = 'input_topic_timeout'
 ALPHA_KEY = 'alpha'
+FORCE_FEEDBACK_SCALE_KEY = 'force_feedback_scale'
 K_GAINS_KEY = 'k_gains'
 D_GAINS_KEY = 'd_gains'
 MAX_TORQUE_ACCELERATION_KEY = 'upper_torque_thresholds_acceleration'
@@ -69,6 +70,7 @@ ARM_PREFIX_KEY = 'arm_prefix'
 default_parameters = {
     TIMEOUT_KEY: 20000000,
     ALPHA_KEY: [3, 3, 3, 3, 1, 1, 1],
+    FORCE_FEEDBACK_SCALE_KEY: 1.0,
     K_GAINS_KEY: [600.0, 600.0, 600.0, 600.0, 250.0, 150.0, 50.0],
     D_GAINS_KEY: [30.0, 30.0, 30.0, 30.0, 10.0, 10.0, 5.0],
     MAX_TORQUE_ACCELERATION_KEY: [85.0, 85.0, 85.0, 85.0, 11.0, 11.0, 11.0],
@@ -163,6 +165,7 @@ def create_controller_config(
                 'input_topic': input_topic_name,
                 'input_topic_timeout': input_topic_timeout,
                 'use_input_topic': True,
+                'force_feedback_scale': config[FORCE_FEEDBACK_SCALE_KEY],
                 'alpha': list(alpha),
             }
         }

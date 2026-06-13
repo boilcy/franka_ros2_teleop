@@ -60,6 +60,7 @@ private:
   std::string input_topic_;
   int64_t input_topic_timeout_ = 2500000;
   bool use_input_topic_ = true;
+  double force_feedback_scale_ = 1.0;
   std::vector<double> feedback_avoidance_alpha_{18.75, 15, 13.5, 9, 5.25, 3, 1.5};
 
   std::vector<double> leader_velocity_{0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};

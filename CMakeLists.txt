@@ -79,7 +79,7 @@ install(
 )
 
 install(
-  DIRECTORY config launch
+  DIRECTORY config launch scripts
   DESTINATION share/${PROJECT_NAME}
 )
 

@@ -12,7 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include <algorithm>
 #include <exception>
 #include <string>
 
@@ -90,7 +89,8 @@ controller_interface::return_type TeleopLeaderController::update(
   // "jumping away" after contact of the follower
   std::vector<double> leader_torque_commands(teleop_utils::NUM_JOINTS);
   for (unsigned int i = 0; i < teleop_utils::NUM_JOINTS; ++i) {
-    const double power_in = leader_velocity_[i] * tau_in[i];
+    const double scaled_tau_in = force_feedback_scale_ * tau_in[i];
+    const double power_in = leader_velocity_[i] * scaled_tau_in;
 
     double feedback_avoidance_term = 0.0;
 
@@ -99,7 +99,7 @@ controller_interface::return_type TeleopLeaderController::update(
         -feedback_avoidance_alpha_[i] * sgn(leader_velocity_[i]) * fabs(power_in);
     }
 
-    leader_torque_commands[i] = -tau_in[i] + feedback_avoidance_term;
+    leader_torque_commands[i] = -scaled_tau_in + feedback_avoidance_term;
   }
 
   if (!teleop_utils::set_command_interfaces(command_interfaces_, leader_torque_commands)) {
@@ -127,6 +127,10 @@ CallbackReturn TeleopLeaderController::on_configure(
   RCLCPP_INFO(
     this->get_node()->get_logger(), "Using use_input_topic: %s",
     use_input_topic_ ? "True" : "False");
+
+  force_feedback_scale_ = get_node()->get_parameter("force_feedback_scale").as_double();
+  RCLCPP_INFO(
+    this->get_node()->get_logger(), "Using force_feedback_scale: %f", force_feedback_scale_);
 
   feedback_avoidance_alpha_ = get_node()->get_parameter("alpha").as_double_array();
   if (use_input_topic_ && input_topic_.empty()) {
@@ -175,6 +179,7 @@ CallbackReturn TeleopLeaderController::on_init()
     auto_declare<std::string>("input_topic", "");
     auto_declare<int64_t>("input_topic_timeout", input_topic_timeout_);
     auto_declare<bool>("use_input_topic", use_input_topic_);
+    auto_declare<double>("force_feedback_scale", force_feedback_scale_);
     auto_declare<std::vector<double>>("alpha", feedback_avoidance_alpha_);
   } catch (const std::exception & e) {
     RCLCPP_ERROR(
