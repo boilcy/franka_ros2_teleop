@@ -103,6 +103,7 @@ upper_force_thresholds_acceleration: [85.0, 85.0, 85.0, 85.0, 11.0, 11.0]
 upper_force_thresholds_nominal: [85.0, 85.0, 85.0, 85.0, 11.0, 11.0]
 
 # Be careful when changing control-related parameters
+start_joint_configuration: [0.0, -0.7853981633974483, 0.0, -2.356194490192345, 0.0, 1.5707963267948966, 0.7853981633974483] # Target joint positions for the move_to_start_example_controller.
 k_gains: [600.0, 600.0, 600.0, 600.0, 250.0, 150.0, 50.0] # Stiffness parameters of the follower's joint impedance controller.
 d_gains: [30.0, 30.0, 30.0, 30.0, 10.0, 10.0, 5.0] # Damping parameters of the follower's joint impedance controller.
 

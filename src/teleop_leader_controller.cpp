@@ -77,8 +77,10 @@ controller_interface::return_type TeleopLeaderController::update(
         return controller_interface::return_type::ERROR;
       }
 
-      RCLCPP_ERROR(this->get_node()->get_logger(), "Latest message is too old");
-      return controller_interface::return_type::ERROR;
+      RCLCPP_WARN_THROTTLE(
+        this->get_node()->get_logger(), *this->get_node()->get_clock(), 1000,
+        "Latest message is too old; holding gravity compensation commands");
+      return controller_interface::return_type::OK;
     }
 
     tau_in = (*input)->effort;
